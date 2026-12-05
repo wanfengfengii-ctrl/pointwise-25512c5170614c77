@@ -11,10 +11,19 @@ _IDENTIFIER = re.compile(r'[A-Za-z0-9_-]{1,80}')
 
 
 class Problem(Exception):
-    def __init__(self, status, error, **details):
+    def __init__(self, http_status, error, **details):
         super().__init__(error)
-        self.status = status
+        self.status = http_status
         self.payload = {'error': error, **details}
+
+
+class Deferred(Exception):
+    """A request that is accepted but cannot be settled yet (HTTP 202)."""
+
+    def __init__(self, payload, status=202):
+        super().__init__('deferred')
+        self.status = status
+        self.payload = payload
 
 
 def identifier(value, field):
@@ -48,7 +57,15 @@ def json_object(value, field='body'):
 
 
 def encode(value):
-    return json.dumps(value, default=asdict, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    return json.dumps(value, default=_encode_default, sort_keys=True, separators=(',', ':'),
+                      allow_nan=False)
+
+
+def _encode_default(value):
+    method = getattr(value, 'as_dict', None)
+    if callable(method):
+        return method()
+    return asdict(value)
 
 
 @contextmanager

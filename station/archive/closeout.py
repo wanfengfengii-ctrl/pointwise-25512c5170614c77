@@ -47,10 +47,10 @@ def closeout(connection, run_id, request_id, *, air_db, program_db, monitor_db):
             require_public_coverage(run, public)
         with open_database(program_db, readonly=True) as program, transaction(program, write=False):
             origins = verify_air_origins(program, run, public)
-        release_id = run.release.release_id
+        release_id = run.edition.release_id
         with open_database(monitor_db, readonly=True) as monitor:
             ordinary = list_monitor_receipts(monitor, release_id=release_id)
-        report = Report(request_id, run_id, release_id, [asdict(item) for item in public],
+        report = Report(request_id, run_id, release_id, [item.as_dict() for item in public],
                         [asdict(item) for item in ordinary], [asdict(item) for item in origins])
         connection.execute('INSERT INTO reports VALUES (?, ?, ?)', (request_id, run_id, encode(report)))
         return report.report_id

@@ -5,6 +5,10 @@ from station.http import JsonHandler, StationServer, request_json
 from station.program.arrangement import ArrangementRevision, init_arrangements, read_revision, save_revision
 from station.program.proof import proof
 from station.program.releases import FrozenRelease, ReleasedBeat, init_releases, read_release, read_release_beat, release
+from station.program.withdrawal import (
+    air_edition, guard_release, init_withdrawals, level_payload, read_withdrawal,
+    register_air_station, request_withdrawal,
+)
 from station.sources.ingest import AudioBlock, ingest, init_ingest
 from station.sources.readback import read_audio_block
 from station.sources.tracks import init_tracks, register_track
@@ -19,6 +23,9 @@ class ProgramClient:
             raise ValueError('program URL must be http://127.0.0.1:<port>')
         self.base_url = f'http://127.0.0.1:{parsed.port}'
 
+    def get_air_level(self):
+        return request_json(self.base_url, '/withdrawal-level')['level']
+
     def get_public_release(self, release_id):
         identifier(release_id, 'release_id')
         payload = request_json(self.base_url, f'/releases/{release_id}')
@@ -28,6 +35,15 @@ class ProgramClient:
         identifier(release_id, 'release_id')
         payload = request_json(self.base_url, f'/releases/{release_id}/beats/{beat}')
         return ReleasedBeat.from_dict(payload)
+
+    def get_air_edition(self, release_id):
+        from station.air.edition import Edition
+        identifier(release_id, 'release_id')
+        payload = request_json(self.base_url, f'/air-editions/{release_id}')
+        return Edition.from_dict(payload)
+
+    def register_air_station(self, url):
+        return request_json(self.base_url, '/air-stations', {'url': url})
 
 
 class ProgramHTTPHandler(JsonHandler):
@@ -52,11 +68,26 @@ class ProgramHTTPHandler(JsonHandler):
                 case ('POST', 'releases'):
                     request_id = identifier(body.get('request_id'), 'request_id')
                     revision_id = identifier(body.get('revision_id'), 'revision_id')
+                    existing = release_exists(connection, request_id)
+                    if existing is None:
+                        guard_release(connection, read_revision(connection, revision_id))
                     return {'release_id': release(connection, request_id, revision_id)}
                 case ('GET', 'releases', release_id):
                     return read_release(connection, identifier(release_id, 'release_id'))
                 case ('GET', 'releases', release_id, 'beats', beat):
                     return read_release_beat(connection, identifier(release_id, 'release_id'), path_beat(beat))
+                case ('POST', 'source-withdrawals'):
+                    request_id = identifier(body.get('request_id'), 'request_id')
+                    source_id = identifier(body.get('source_id'), 'source_id')
+                    return request_withdrawal(connection, request_id, source_id)
+                case ('GET', 'source-withdrawals', request_id):
+                    return read_withdrawal(connection, identifier(request_id, 'request_id'))
+                case ('POST', 'air-stations'):
+                    return register_air_station(connection, body.get('url'))
+                case ('GET', 'air-editions', release_id):
+                    return air_edition(connection, identifier(release_id, 'release_id'))
+                case ('GET', 'withdrawal-level'):
+                    return level_payload(connection)
                 case _:
                     raise Problem(404, 'unknown_endpoint')
 
@@ -67,6 +98,13 @@ def init_program_database(database):
         init_ingest(connection)
         init_arrangements(connection)
         init_releases(connection)
+        init_withdrawals(connection)
+
+
+def release_exists(connection, request_id):
+    row = connection.execute('SELECT revision_id FROM releases WHERE release_id = ?',
+                             (request_id,)).fetchone()
+    return None if row is None else row['revision_id']
 
 
 def serve_program(database, port=0):

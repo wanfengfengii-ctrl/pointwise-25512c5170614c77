@@ -39,6 +39,8 @@ POST 发送 JSON 对象，成功返回 HTTP 200 与 JSON。标识符是 1 至 80
 | 编排 | `POST /releases` | `request_id`, `revision_id`。返回 `release_id`。 |
 | 编排 | `GET /releases/{release_id}` | 读取发行号、修订号、拍范围及冻结成品。 |
 | 编排 | `GET /releases/{release_id}/beats/{beat}` | 读取带发行号和拍范围的单拍成品。 |
+| 编排 | `GET /air-editions/{release_id}` | 读取公共装载可用的成品，已生效撤用的分量从首拍起已按原值重算。 |
+| 编排 | `GET /withdrawal-level` | 读取撤用层，供公播端对账。 |
 | 公共 | `POST /air-loads` | `run_id`, `release_id`。返回本地装载的公共节目。 |
 | 公共 | `POST /air-plays` | `run_id`, `beat`, `request_id`。返回实播首执。 |
 | 公共 | `GET /air-runs/{run_id}` | 查询本地装载。末尾加 `/position` 查下一拍，加 `/receipts` 查有序首执。 |

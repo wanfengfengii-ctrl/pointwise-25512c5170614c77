@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
-from station.db import Problem, encode, json_object
+from station.db import Deferred, Problem, encode, json_object
 
 
 _MAX_BODY = 1024 * 1024
@@ -39,11 +39,16 @@ class JsonHandler(BaseHTTPRequestHandler):
             result = self.dispatch(self.command, parts, body)
         except Problem as problem:
             self.send_json(problem.status, problem.payload)
+        except Deferred as deferred:
+            self.send_json(deferred.status, deferred.payload)
         except sqlite3.OperationalError as error:
             self.log_error('SQLite: %s', error)
             self.send_json(503, {'error': 'ledger_unavailable'})
         else:
-            self.send_json(200, result)
+            if isinstance(result, tuple):
+                self.send_json(*result)
+            else:
+                self.send_json(200, result)
 
     def read_json(self):
         try:
@@ -80,7 +85,14 @@ def request_json(base_url, path, body=None):
                           headers={'Content-Type': 'application/json'}, method='POST')
     try:
         with urlopen(request, timeout=5) as response:
-            return json.load(response)
+            status = response.status
+            payload = json.load(response)
+        if status != 200:
+            if isinstance(payload, dict) and 'error' in payload:
+                code = payload.pop('error')
+                raise Problem(status, code, **payload)
+            raise Deferred(payload)
+        return payload
     except HTTPError as error:
         with error:
             try:
@@ -89,7 +101,9 @@ def request_json(base_url, path, body=None):
             except (ValueError, TypeError, AttributeError, KeyError) as invalid:
                 raise Problem(502, 'invalid_service_response') from invalid
         raise Problem(error.code, code, **payload) from error
-    except (OSError, HTTPException) as error:
+    except OSError as error:
+        raise Problem(503, 'service_unavailable') from error
+    except HTTPException as error:
         raise Problem(503, 'service_unavailable') from error
     except ValueError as error:
         raise Problem(502, 'invalid_service_response') from error
